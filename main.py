@@ -1,40 +1,51 @@
 import threading
 import customtkinter as ctk
-import pynvml
-from PIL import Image, ImageDraw
 import psutil
+from PIL import Image, ImageDraw
 
-# Инициализация датчиков NVIDIA с защитой от ошибок
-GPU_AVAILABLE = False
+# Попытка импорта датчиков NVIDIA
+GPU_NVIDIA_AVAILABLE = False
 try:
+    import pynvml
+
     pynvml.nvmlInit()
     gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
-    GPU_AVAILABLE = True
+    GPU_NVIDIA_AVAILABLE = True
 except Exception:
     pass
 
-# Настройка интерфейса
+# Попытка импорта универсального мониторинга GPU (подходит для AMD и других)
+GPU_GENERIC_AVAILABLE = False
+try:
+    import GPUtil
+
+    GPU_GENERIC_AVAILABLE = True
+except Exception:
+    pass
+
+# Настройка интерфейса (12 карточек: 4 в ряд, 3 ряда)
 ctk.set_appearance_mode("dark")
 app = ctk.CTk()
 app.title("PC Monitor")
-app.geometry("760x190")
+app.geometry("760x280")
 app.resizable(False, False)
-
-# Убираем стандартную рамку окна Windows (делаем бесшовным)
 app.overrideredirect(True)
 app.configure(fg_color="#121212")
 
 cards = {}
 
 metrics = [
-    ("gpu_clock", "Частота ГП", "МГц"),
+    ("gpu_clock", "Рабочая частота ГП", "МГц"),
     ("gpu_power", "Энергопотребление ГП", "Вт"),
     ("gpu_temp", "Температура ГП", "°C"),
-    ("gpu_load", "Загрузка ГП", "%"),
-    ("cpu_clock", "Частота ЦП", "МГц"),
+    ("gpu_voltage", "Напряжение ГП", "В"),
+    ("gpu_mem_clock", "Частота видеопамяти", "МГц"),
+    ("gpu_load", "Степень загрузки ГП", "%"),
+    ("gpu_fan", "Обороты вентилятора ГП", "об/мин"),
+    ("cpu_clock", "Рабочая частота ЦП", "МГц"),
     ("cpu_power", "Питание ЦП", "Вт"),
     ("cpu_temp", "Температура ЦП", "°C"),
-    ("cpu_load", "Загрузка ЦП", "%"),
+    ("cpu_load", "Степень загрузки ЦП", "%"),
 ]
 
 for i, (key, title, unit) in enumerate(metrics):
@@ -56,11 +67,8 @@ for i, (key, title, unit) in enumerate(metrics):
     lbl_val.place(x=10, y=38)
     cards[key] = (lbl_val, unit)
 
-app.grid_columnconfigure((0, 1, 2, 3), weight=1)
-app.grid_rowconfigure((0, 1), weight=1)
 
-
-# Функция чтобы можно было двигать окно мышкой (так как рамки нет)
+# Перемещение окна мышкой
 def start_move(event):
     app.x = event.x
     app.y = event.y
@@ -77,45 +85,69 @@ app.bind("<B1-Motion>", do_move)
 
 
 def update_stats():
-    gpu_clock, gpu_power, gpu_temp, gpu_load = 0, 0, 0, 0
-    cpu_clock, cpu_load = 0, 0
+    data = {
+        "gpu_clock": 0,
+        "gpu_power": 0,
+        "gpu_temp": 0,
+        "gpu_voltage": 0.0,
+        "gpu_mem_clock": 0,
+        "gpu_load": 0,
+        "gpu_fan": 0,
+        "cpu_clock": 0,
+        "cpu_power": 0,
+        "cpu_temp": 0,
+        "cpu_load": 0,
+    }
 
-    # Получаем данные GPU
-    if GPU_AVAILABLE:
+    # 1. Если видеокарта NVIDIA
+    if GPU_NVIDIA_AVAILABLE:
         try:
-            gpu_clock = pynvml.nvmlDeviceGetClockInfo(
+            data["gpu_clock"] = pynvml.nvmlDeviceGetClockInfo(
                 gpu_handle, pynvml.NVML_CLOCK_GRAPHICS
             )
-            gpu_power = pynvml.nvmlDeviceGetPowerUsage(gpu_handle) // 1000
-            gpu_temp = pynvml.nvmlDeviceGetTemperature(
+            data["gpu_power"] = round(
+                pynvml.nvmlDeviceGetPowerUsage(gpu_handle) / 1000.0, 1
+            )
+            data["gpu_temp"] = pynvml.nvmlDeviceGetTemperature(
                 gpu_handle, pynvml.NVML_TEMPERATURE_GPU
             )
-            gpu_load = pynvml.nvmlDeviceGetUtilizationRates(gpu_handle).gpu
+            data["gpu_mem_clock"] = pynvml.nvmlDeviceGetClockInfo(
+                gpu_handle, pynvml.NVML_CLOCK_MEM
+            )
+            data["gpu_load"] = int(
+                pynvml.nvmlDeviceGetUtilizationRates(gpu_handle).gpu
+            )
+            try:
+                data["gpu_fan"] = pynvml.nvmlDeviceGetFanSpeed(gpu_handle)
+            except Exception:
+                pass
         except Exception:
             pass
 
-    # Получаем данные CPU через psutil
+    # 2. Если видеокарта AMD / другие (через GPUtil, если NVIDIA не активна)
+    elif GPU_GENERIC_AVAILABLE:
+        try:
+            gpus = GPUtil.getGPUs()
+            if gpus:
+                gpu = gpus[0]
+                data["gpu_load"] = int(gpu.load * 100)
+                data["gpu_temp"] = int(gpu.temperature)
+        except Exception:
+            pass
+
+    # Данные CPU через psutil
     try:
         freq = psutil.cpu_freq()
-        cpu_clock = int(freq.current) if freq else 0
-        cpu_load = int(psutil.cpu_percent(interval=None))
+        data["cpu_clock"] = int(freq.current) if freq else 0
+        data["cpu_load"] = int(psutil.cpu_percent(interval=None))
     except Exception:
         pass
 
-    data = {
-        "gpu_clock": gpu_clock,
-        "gpu_power": gpu_power,
-        "gpu_temp": gpu_temp,
-        "gpu_load": gpu_load,
-        "cpu_clock": cpu_clock,
-        "cpu_power": 0,  # Заглушка для питания ЦП без WMI драйверов
-        "cpu_temp": 0,  # Заглушка для температуры ЦП без LibreHardwareMonitor
-        "cpu_load": cpu_load,
-    }
-
+    # Обновляем интерфейс
     for key, val in data.items():
-        lbl, unit = cards[key]
-        lbl.configure(text=f"{val} {unit}")
+        if key in cards:
+            lbl, unit = cards[key]
+            lbl.configure(text=f"{val} {unit}")
 
     app.after(1500, update_stats)
 
@@ -124,7 +156,8 @@ def update_stats():
 def create_tray_icon():
     img = Image.new("RGB", (64, 64), color="#121212")
     d = ImageDraw.Draw(img)
-    d.rectangle([16, 16, 48, 48], fill="#76b900")
+    # Красный акцент для AMD или зеленый для NVIDIA (делаем универсальный стиль)
+    d.rectangle([16, 16, 48, 48], fill="#ed1c24")  # Красный цвет AMD Radeon
     return img
 
 
