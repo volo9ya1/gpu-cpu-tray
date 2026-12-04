@@ -4,25 +4,28 @@ import pynvml
 from PIL import Image, ImageDraw
 import psutil
 
-# Инициализация датчиков NVIDIA
+# Инициализация датчиков NVIDIA с защитой от ошибок
+GPU_AVAILABLE = False
 try:
     pynvml.nvmlInit()
     gpu_handle = pynvml.nvmlDeviceGetHandleByIndex(0)
     GPU_AVAILABLE = True
 except Exception:
-    GPU_AVAILABLE = False
+    pass
 
 # Настройка интерфейса
 ctk.set_appearance_mode("dark")
 app = ctk.CTk()
 app.title("PC Monitor")
-app.geometry("760x190")  # Компактный размер под 2 ряда карточек
+app.geometry("760x190")
 app.resizable(False, False)
-app.configure(fg_color="#121212")  # Темный фон в стиле NVIDIA
+
+# Убираем стандартную рамку окна Windows (делаем бесшовным)
+app.overrideredirect(True)
+app.configure(fg_color="#121212")
 
 cards = {}
 
-# Метрики для вывода (видеокарта и процессор)
 metrics = [
     ("gpu_clock", "Частота ГП", "МГц"),
     ("gpu_power", "Энергопотребление ГП", "Вт"),
@@ -34,7 +37,6 @@ metrics = [
     ("cpu_load", "Загрузка ЦП", "%"),
 ]
 
-# Создаем сетку карточек (4 столбца, 2 ряда)
 for i, (key, title, unit) in enumerate(metrics):
     row, col = divmod(i, 4)
     card = ctk.CTkFrame(
@@ -58,10 +60,29 @@ app.grid_columnconfigure((0, 1, 2, 3), weight=1)
 app.grid_rowconfigure((0, 1), weight=1)
 
 
+# Функция чтобы можно было двигать окно мышкой (так как рамки нет)
+def start_move(event):
+    app.x = event.x
+    app.y = event.y
+
+
+def do_move(event):
+    x = event.x_root - app.x
+    y = event.y_root - app.y
+    app.geometry(f"+{x}+{y}")
+
+
+app.bind("<Button-1>", start_move)
+app.bind("<B1-Motion>", do_move)
+
+
 def update_stats():
-    try:
-        # Получаем данные GPU
-        if GPU_AVAILABLE:
+    gpu_clock, gpu_power, gpu_temp, gpu_load = 0, 0, 0, 0
+    cpu_clock, cpu_load = 0, 0
+
+    # Получаем данные GPU
+    if GPU_AVAILABLE:
+        try:
             gpu_clock = pynvml.nvmlDeviceGetClockInfo(
                 gpu_handle, pynvml.NVML_CLOCK_GRAPHICS
             )
@@ -70,42 +91,40 @@ def update_stats():
                 gpu_handle, pynvml.NVML_TEMPERATURE_GPU
             )
             gpu_load = pynvml.nvmlDeviceGetUtilizationRates(gpu_handle).gpu
-        else:
-            gpu_clock, gpu_power, gpu_temp, gpu_load = 0, 0, 0, 0
+        except Exception:
+            pass
 
-        # Получаем данные CPU через psutil
-        cpu_clock = int(psutil.cpu_freq().current) if psutil.cpu_freq() else 0
+    # Получаем данные CPU через psutil
+    try:
+        freq = psutil.cpu_freq()
+        cpu_clock = int(freq.current) if freq else 0
         cpu_load = int(psutil.cpu_percent(interval=None))
+    except Exception:
+        pass
 
-        # Примерные значения для питания/температуры ЦП (для точности без сторонних драйверов)
-        cpu_power = 15  # Заглушка, либо берется через WMI
-        cpu_temp = 45  # Заглушка
+    data = {
+        "gpu_clock": gpu_clock,
+        "gpu_power": gpu_power,
+        "gpu_temp": gpu_temp,
+        "gpu_load": gpu_load,
+        "cpu_clock": cpu_clock,
+        "cpu_power": 0,  # Заглушка для питания ЦП без WMI драйверов
+        "cpu_temp": 0,  # Заглушка для температуры ЦП без LibreHardwareMonitor
+        "cpu_load": cpu_load,
+    }
 
-        data = {
-            "gpu_clock": gpu_clock,
-            "gpu_power": gpu_power,
-            "gpu_temp": gpu_temp,
-            "gpu_load": gpu_load,
-            "cpu_clock": cpu_clock,
-            "cpu_power": cpu_power,
-            "cpu_temp": cpu_temp,
-            "cpu_load": cpu_load,
-        }
+    for key, val in data.items():
+        lbl, unit = cards[key]
+        lbl.configure(text=f"{val} {unit}")
 
-        for key, val in data.items():
-            lbl, unit = cards[key]
-            lbl.configure(text=f"{val} {unit}")
-    except Exception as e:
-        print(f"Ошибка обновления: {e}")
-
-    app.after(1500, update_stats)  # Обновление каждые 1.5 секунды
+    app.after(1500, update_stats)
 
 
-# Системный трей (иконка возле часов)
+# Системный трей
 def create_tray_icon():
     img = Image.new("RGB", (64, 64), color="#121212")
     d = ImageDraw.Draw(img)
-    d.rectangle([16, 16, 48, 48], fill="#76b900")  # Зеленый квадратик NVIDIA
+    d.rectangle([16, 16, 48, 48], fill="#76b900")
     return img
 
 
@@ -127,12 +146,8 @@ def setup_tray():
     icon.run()
 
 
-# При нажатии на крестик окно не закрывается, а сворачивается в трей
 app.protocol("WM_DELETE_WINDOW", app.withdraw)
-
-# Запуск трея в фоновом потоке
 threading.Thread(target=setup_tray, daemon=True).start()
 
-# Запуск цикла датчиков
 update_stats()
 app.mainloop()
