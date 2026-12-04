@@ -11,42 +11,54 @@ try:
 except Exception:
     pass
 
-# Настройка интерфейса (обычное окно с панелью задач)
+# Настройка темы
 ctk.set_appearance_mode("dark")
 app = ctk.CTk()
-app.title("PC Monitor")
-app.geometry("370x140")
-app.resizable(False, False)
-# Убрали overrideredirect и topmost, чтобы окно было полноценным приложением в таскбаре
-app.configure(fg_color="#121212")
+app.title("PC Monitor // Cyber HUD")
+app.geometry("420x180")
+app.minsize(380, 150)
+app.resizable(True, True)
+app.configure(fg_color="#0b0f19")  # Глубокий темно-синий кибер-фон
 
 cards = {}
 
 metrics = [
-    ("gpu_temp", "Температура ГП", "°C"),
-    ("gpu_load", "Загрузка ГП", "%"),
-    ("cpu_temp", "Температура ЦП", "°C"),
-    ("cpu_load", "Загрузка ЦП", "%"),
+    ("gpu_temp", "ТЕМПЕРАТУРА ГП", "°C", "#00ffcc"),  # Неоновый бирюзовый
+    ("gpu_load", "ЗАГРУЗКА ГП", "%", "#00ffcc"),
+    ("cpu_temp", "ТЕМПЕРАТУРА ЦП", "°C", "#76b900"),  # Зеленый акцент
+    ("cpu_load", "ЗАГРУЗКА ЦП", "%", "#76b900"),
 ]
 
-for i, (key, title, unit) in enumerate(metrics):
+app.grid_columnconfigure((0, 1), weight=1)
+app.grid_rowconfigure((0, 1), weight=1)
+
+for i, (key, title, unit, accent_color) in enumerate(metrics):
     row, col = divmod(i, 2)
+
+    # Карточка с тонкой цветной рамкой в стиле киберпанк
     card = ctk.CTkFrame(
-        app, fg_color="#1e1e1e", corner_radius=8, width=175, height=58
+        app,
+        fg_color="#131b2e",
+        corner_radius=12,
+        border_width=1,
+        border_color="#1f2c4d",
     )
-    card.grid(row=row, column=col, padx=5, pady=5)
-    card.grid_propagate(False)
+    card.grid(row=row, column=col, padx=8, pady=8, sticky="nsew")
 
     lbl_title = ctk.CTkLabel(
-        card, text=title, font=("Segoe UI", 10), text_color="#a0a0a0"
+        card, text=title, font=("Segoe UI", 10, "bold"), text_color="#64748b"
     )
-    lbl_title.place(x=8, y=6)
+    lbl_title.pack(anchor="w", padx=14, pady=(10, 0))
 
     lbl_val = ctk.CTkLabel(
-        card, text=f"-- {unit}", font=("Segoe UI", 16, "bold"), text_color="#ffffff"
+        card,
+        text=f"-- {unit}",
+        font=("Segoe UI", 22, "bold"),
+        text_color=accent_color,
     )
-    lbl_val.place(x=8, y=26)
-    cards[key] = (lbl_val, unit)
+    lbl_val.pack(anchor="w", padx=14, pady=(0, 10))
+
+    cards[key] = lbl_val
 
 
 def update_stats():
@@ -55,7 +67,6 @@ def update_stats():
     cpu_temp = 45
     cpu_load = 0
 
-    # Данные GPU
     if GPU_AVAILABLE:
         try:
             gpu_temp = pynvml.nvmlDeviceGetTemperature(
@@ -65,23 +76,21 @@ def update_stats():
         except Exception:
             pass
 
-    # Данные CPU
     try:
         cpu_load = int(psutil.cpu_percent(interval=None))
     except Exception:
         pass
 
     data = {
-        "gpu_temp": gpu_temp,
-        "gpu_load": gpu_load,
-        "cpu_temp": cpu_temp,
-        "cpu_load": cpu_load,
+        "gpu_temp": f"{gpu_temp} °C",
+        "gpu_load": f"{gpu_load} %",
+        "cpu_temp": f"{cpu_temp} °C",
+        "cpu_load": f"{cpu_load} %",
     }
 
     for key, val in data.items():
         if key in cards:
-            lbl, unit = cards[key]
-            lbl.configure(text=f"{val} {unit}")
+            cards[key].configure(text=val)
 
     app.after(1500, update_stats)
 
