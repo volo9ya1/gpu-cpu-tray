@@ -1,0 +1,5 @@
+customtkinter
+nvidia-ml-py
+psutil
+pystray
+Pillow
