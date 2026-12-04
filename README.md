@@ -1,4 +1,4 @@
-# 🌡️ tray-vitals
+# 🌡️ gpu-cpu-tray
 
 > **Lightweight 24/7 Windows system tray utility for real-time CPU & GPU monitoring with a clean dark UI inspired by NVIDIA App.**  
 > **Легкая утилита 24/7 в системный трей Windows для мониторинга температур, частот и загрузки ГП/ЦП с темным интерфейсом в стиле NVIDIA App.**
