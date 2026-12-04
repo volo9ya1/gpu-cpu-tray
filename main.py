@@ -1,7 +1,5 @@
-import threading
 import customtkinter as ctk
 import pynvml
-from PIL import Image, ImageDraw
 import psutil
 
 # Инициализация датчиков NVIDIA
@@ -13,19 +11,17 @@ try:
 except Exception:
     pass
 
-# Настройка мини-интерфейса (только 4 карточки: 2 в ряд, 2 ряда)
+# Настройка интерфейса (обычное окно с панелью задач)
 ctk.set_appearance_mode("dark")
 app = ctk.CTk()
-app.title("PC Mini Monitor")
+app.title("PC Monitor")
 app.geometry("370x140")
 app.resizable(False, False)
-app.overrideredirect(True)  # Без рамок, как оверлей
-app.attributes("-topmost", True)  # Всегда поверх остальных окон
+# Убрали overrideredirect и topmost, чтобы окно было полноценным приложением в таскбаре
 app.configure(fg_color="#121212")
 
 cards = {}
 
-# Оставляем только 4 нужных параметра
 metrics = [
     ("gpu_temp", "Температура ГП", "°C"),
     ("gpu_load", "Загрузка ГП", "%"),
@@ -53,26 +49,10 @@ for i, (key, title, unit) in enumerate(metrics):
     cards[key] = (lbl_val, unit)
 
 
-# Перемещение мини-окна мышкой
-def start_move(event):
-    app.x = event.x
-    app.y = event.y
-
-
-def do_move(event):
-    x = event.x_root - app.x
-    y = event.y_root - app.y
-    app.geometry(f"+{x}+{y}")
-
-
-app.bind("<Button-1>", start_move)
-app.bind("<B1-Motion>", do_move)
-
-
 def update_stats():
     gpu_temp = 0
     gpu_load = 0
-    cpu_temp = 45  # Базовое значение для ЦП
+    cpu_temp = 45
     cpu_load = 0
 
     # Данные GPU
@@ -105,35 +85,6 @@ def update_stats():
 
     app.after(1500, update_stats)
 
-
-# Системный трей
-def create_tray_icon():
-    img = Image.new("RGB", (64, 64), color="#121212")
-    d = ImageDraw.Draw(img)
-    d.rectangle([16, 16, 48, 48], fill="#76b900")
-    return img
-
-
-def show_window(icon, item):
-    app.after(0, app.deiconify)
-
-
-def quit_app(icon, item):
-    icon.stop()
-    app.after(0, app.destroy)
-
-
-def setup_tray():
-    menu = pystray.Menu(
-        pystray.MenuItem("Открыть", show_window, default=True),
-        pystray.MenuItem("Выход", quit_app),
-    )
-    icon = pystray.Icon("PCMonitor", create_tray_icon(), "PC Mini Monitor", menu)
-    icon.run()
-
-
-app.protocol("WM_DELETE_WINDOW", app.withdraw)
-threading.Thread(target=setup_tray, daemon=True).start()
 
 update_stats()
 app.mainloop()
