@@ -1,5 +1,6 @@
 customtkinter
 nvidia-ml-py
+gputil
 psutil
 pystray
 Pillow
